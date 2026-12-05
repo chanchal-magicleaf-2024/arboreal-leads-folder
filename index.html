@@ -59,11 +59,12 @@ async function processOne(file){const blob=await shrink(file);S.img=blob;S.cur=b
 function weak(blob){const m=document.createElement('div');m.className='modal';m.innerHTML='<div><h3>Network is weak</h3><p>Card details could not be fetched. Save the photo and extract it later.</p><div class="row"><button id="wc">Discard</button><button class="p" id="ws">Save Card Image for Later</button></div></div>';document.body.append(m);
  $('#wc').onclick=()=>{m.remove();S.img=null;S.cur=null;render()};
  $('#ws').onclick=async()=>{await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});m.remove();S.img=null;S.cur=null;S.msg='Saved to AI Queue.';await load();render()}}
-async function batch(files){const list=[...files];let n=0,skip=0,fail=0;
- for(const f of list){const key=f.name+f.size+f.lastModified;S.msg=`Batch ${n+skip+fail+1}/${list.length}…`;render();
-  if(await get('done',key)){skip++;continue}
+async function batch(files){const list=[...files];let n=0,skip=0,fail=0,i=0;
+ const one=async f=>{const key=f.name+f.size+f.lastModified;if(await get('done',key)){skip++;return}
   try{const blob=await shrink(f),d=await extract(blob);if(d){await saveLead(d);n++}else fail++;await put('done',{id:key})}
-  catch{const blob=await shrink(f);await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});fail++;await put('done',{id:key})}}
+  catch{const blob=await shrink(f);await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});fail++;await put('done',{id:key})}
+  S.msg=`Batch ${n+skip+fail}/${list.length}…`;render()};
+ await Promise.all([0,1,2].map(async()=>{while(i<list.length)await one(list[i++])}));
  S.msg=`Batch done: ${n} saved, ${skip} skipped (already done), ${fail} failed/queued.`;await load();render()}
 async function resumeQueue(){const q=await all('queue');let n=0;
  for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
