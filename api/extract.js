@@ -2,14 +2,14 @@
 // GEMINI_API_KEY (comma-separate several keys from different Google projects to multiply free quota),
 // GROQ_API_KEY (also comma-separable), NVIDIA_API_KEY + NVIDIA_MODEL.
 // Model IDs can be overridden with GEMINI_FAST_MODEL, GEMINI_MODEL, GROQ_MODEL (providers retire models often).
-// Order is fastest-first: Gemini Flash-Lite -> Groq -> Gemini Flash -> NVIDIA. Each call times out in 9s.
+// Order is fastest-first: Gemini Flash-Lite -> Groq -> Gemini Flash -> NVIDIA. Slow calls are hedged after 3.5s.
 const P=`You read business visiting cards (English, Hindi Devanagari, or bilingual). Return ONLY JSON: {"readable":boolean,"name":"","phone":"","company":"","designation":"","email":"","altPhone":"","website":"","address":""}.
 Rules: Transliterate Hindi text into English letters. Copy only text actually printed on the card. If the image is blank, blurry, or not a business card, return {"readable":false}. Never guess or invent a value; use "" when a field is absent. Keep phone numbers with country code if printed.`;
 const KEYS=['name','phone','company','email','website'];
 const parse=t=>{const m=String(t||'').match(/\{[\s\S]*\}/);return m?JSON.parse(m[0]):null};
 const good=d=>d&&d.readable!==false&&KEYS.some(k=>String(d[k]||'').trim());
 const pick=v=>{const a=String(v||'').split(',').map(s=>s.trim()).filter(Boolean);return a.length?a[Math.floor(Math.random()*a.length)]:null};
-const T=()=>AbortSignal.timeout(9000);
+const T=()=>AbortSignal.timeout(8000);
 
 const gemini=model=>async img=>{
   const key=pick(process.env.GEMINI_API_KEY);if(!key)throw new Error('no key');
@@ -43,13 +43,22 @@ export default async function handler(req,res){
     (e.NVIDIA_API_KEY&&e.NVIDIA_MODEL)&&Object.assign(openai('https://integrate.api.nvidia.com/v1/chat/completions',e.NVIDIA_API_KEY,e.NVIDIA_MODEL,false),{n:'nvidia'}),
   ].filter(Boolean);
   const tried=[];
-  for(const p of providers){
-    try{
-      const d=await p(image);
-      if(!good(d))return res.status(422).json({error:'unreadable'});
-      delete d.readable;
-      return res.status(200).json(d);
-    }catch(err){tried.push(p.n+': '+err.message)}
+  const out=await new Promise(resolve=>{
+    let i=0,pending=0,done=false;const tried=[];
+    const next=()=>{
+      if(done)return;
+      if(i>=providers.length){if(!pending){done=true;resolve({tried})}return}
+      const p=providers[i++];pending++;
+      const hedge=setTimeout(next,3500); // if this provider is slow, start the next one in parallel
+      p(image).then(d=>{clearTimeout(hedge);pending--;if(!done){done=true;resolve({d})}})
+        .catch(err=>{clearTimeout(hedge);pending--;tried.push(p.n+': '+err.message);if(!pending)next()});
+    };
+    next();
+  });
+  if(out.d){
+    if(!good(out.d))return res.status(422).json({error:'unreadable'});
+    delete out.d.readable;
+    return res.status(200).json(out.d);
   }
-  res.status(502).json({error:'ai unavailable',configured:providers.length,tried});
+  res.status(502).json({error:'ai unavailable',configured:providers.length,tried:out.tried});
 }
