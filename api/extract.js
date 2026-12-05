@@ -37,18 +37,19 @@ export default async function handler(req,res){
   if(!image)return res.status(400).json({error:'no image'});
   const e=process.env;
   const providers=[
-    e.GEMINI_API_KEY&&gemini('gemini-2.5-flash-lite'),
-    e.GROQ_API_KEY&&openai('https://api.groq.com/openai/v1/chat/completions',e.GROQ_API_KEY,'meta-llama/llama-4-scout-17b-16e-instruct',true),
-    e.GEMINI_API_KEY&&gemini('gemini-2.5-flash'),
-    (e.NVIDIA_API_KEY&&e.NVIDIA_MODEL)&&openai('https://integrate.api.nvidia.com/v1/chat/completions',e.NVIDIA_API_KEY,e.NVIDIA_MODEL,false),
+    e.GEMINI_API_KEY&&Object.assign(gemini('gemini-2.5-flash-lite'),{n:'gemini-flash-lite'}),
+    e.GROQ_API_KEY&&Object.assign(openai('https://api.groq.com/openai/v1/chat/completions',e.GROQ_API_KEY,'meta-llama/llama-4-scout-17b-16e-instruct',true),{n:'groq'}),
+    e.GEMINI_API_KEY&&Object.assign(gemini('gemini-2.5-flash'),{n:'gemini-flash'}),
+    (e.NVIDIA_API_KEY&&e.NVIDIA_MODEL)&&Object.assign(openai('https://integrate.api.nvidia.com/v1/chat/completions',e.NVIDIA_API_KEY,e.NVIDIA_MODEL,false),{n:'nvidia'}),
   ].filter(Boolean);
+  const tried=[];
   for(const p of providers){
     try{
       const d=await p(image);
       if(!good(d))return res.status(422).json({error:'unreadable'});
       delete d.readable;
       return res.status(200).json(d);
-    }catch(err){}
+    }catch(err){tried.push(p.n+': '+err.message)}
   }
-  res.status(502).json({error:'ai unavailable'});
+  res.status(502).json({error:'ai unavailable',configured:providers.length,tried});
 }
