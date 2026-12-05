@@ -16,120 +16,116 @@ label{display:block;font-size:13px;color:var(--mu);margin:10px 0 3px}input,texta
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
 .tab{flex:1;padding:14px 0;text-align:center;font-size:14px;color:var(--mu);border:0;background:none;border-radius:0}.tab.on{color:var(--g);border-top:3px solid var(--g);font-weight:700}
 .chip{display:inline-block;padding:6px 12px;border:1px solid var(--bd);border-radius:20px;margin:3px 3px 0 0;font-size:14px;background:#fff}.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}.modal>div{background:#fff;border-radius:14px;padding:16px;width:100%;max-width:420px}
-video,.prev{width:100%;border-radius:10px;background:#000}.row{display:flex;gap:8px}.row>*{flex:1}.mu{color:var(--mu);font-size:14px}
-.tag{font-size:12px;padding:2px 8px;border-radius:10px;background:#f5f5f4}.Hot{background:#fee2e2}.Warm{background:#fef3c7}.Cold{background:#dbeafe}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}.modal>div{background:#fff;border-radius:14px;padding:16px;width:100%;max-width:440px}
+video,.prev{width:100%;border-radius:10px;background:#000}.prev{background:#f5f5f4;object-fit:contain}.row{display:flex;gap:8px}.row>*{flex:1}.mu{color:var(--mu);font-size:14px}
+.tag{font-size:12px;padding:2px 8px;border-radius:10px;background:#f5f5f4}.ev{background:#dcfce7;color:var(--g)}
 </style></head><body>
 <div id="app"></div>
-<script src="https://accounts.google.com/gsi/client" async></script>
 <script>
-// ===== CONFIG: paste your Google OAuth Web Client ID here =====
-const CLIENT_ID='YOUR_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com';
+// ===== CONFIG: paste your Apps Script Web App URL here so every phone connects automatically =====
+const SCRIPT_URL='https://script.google.com/macros/s/AKfycbycA7zfAYZkEg9e8kJsNoKyGs9WMTAmNR2PO20oeW__jwZ0n6Sgka-BhDP2H2mWMS5t/exec';
 const LOGO='https://cdn.shopify.com/s/files/1/0104/1711/1091/files/Arboreal_logo_1x1_without_bg_1.png';
-const SCOPES='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email';
 const F=[['name','Full Name'],['phone','Mobile / Phone'],['company','Company'],['designation','Designation'],['email','Email'],['altPhone','Alternate Phone'],['website','Website'],['address','City / Address']];
 const TAGS=['Sugar reduction','Stevia','Protein','Cocoa alternatives','Fiber','Samples','Pricing','Partnership'];
-const HDR=['Lead ID','Captured At','Captured By',...F.map(f=>f[1]),'Priority','Interests','Notes'];
-// ===== IndexedDB =====
+const HDR=['Lead ID','Captured At','Captured By','Event',...F.map(f=>f[1]),'Interests','Notes'];
 const db=new Promise((ok,no)=>{const r=indexedDB.open('arb',1);r.onupgradeneeded=()=>['leads','queue','done'].forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}));r.onsuccess=()=>ok(r.result);r.onerror=no});
 const tx=async(s,m,f)=>{const d=await db;return new Promise((ok,no)=>{const r=f(d.transaction(s,m).objectStore(s));r.onsuccess=()=>ok(r.result);r.onerror=no})};
 const put=(s,v)=>tx(s,'readwrite',o=>o.put(v)),all=s=>tx(s,'readonly',o=>o.getAll()),del=(s,k)=>tx(s,'readwrite',o=>o.delete(k)),get=(s,k)=>tx(s,'readonly',o=>o.get(k));
-// ===== State =====
-const S={user:JSON.parse(localStorage.arbUser||'null'),tab:'capture',mode:null,cur:null,img:null,review:false,leads:[],queue:0,msg:'',sheet:localStorage.arbSheet||'',tok:null};
-if(location.hash.startsWith('#sheet=')){S.sheet=location.hash.slice(7);localStorage.arbSheet=S.sheet;history.replaceState(0,'',location.pathname)}
+const S={user:JSON.parse(localStorage.arbUser||'null'),tab:'capture',mode:null,cur:null,img:null,leads:[],queue:0,msg:'',stat:'',events:JSON.parse(localStorage.arbEvents||'[]')};
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const blank=()=>({...Object.fromEntries(F.map(f=>[f[0],''])),priority:'Warm',interests:[],notes:''});
+const blank=()=>({...Object.fromEntries(F.map(f=>[f[0],''])),interests:[],notes:''});
+const url=()=>(localStorage.arbScript||SCRIPT_URL).trim(),cfg=()=>/^https:\/\/script\.google\.com\//.test(url());
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function curEvent(){const o=S.events.find(x=>x.id===localStorage.arbEv);if(o)return o;const t=today();return S.events.filter(x=>x.start<=t&&t<=x.end).sort((a,b)=>b.start.localeCompare(a.start))[0]||null}
 // ===== Image + AI =====
 const shrink=src=>new Promise(ok=>{const i=new Image();i.onload=()=>{const k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(ok,'image/jpeg',.85)};i.src=src instanceof Blob?URL.createObjectURL(src):src});
 const b64=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(b)});
 async function extract(blob){const image=await b64(blob);let e;
- for(let a=0;a<3;a++){try{const r=await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image})});
-  if(r.status==422)return null;if(r.ok)return await r.json();e=r.status}catch(x){e=x}await new Promise(r=>setTimeout(r,800*(a+1)))}
- throw e||new Error('weak')}
-async function saveLead(d){const l={...blank(),...d,id:uid(),ts:new Date().toISOString(),by:S.user.name,synced:false};await put('leads',l);return l}
-// ===== Capture flows =====
+for(let a=0;a<3;a++){try{const r=await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image})});
+if(r.status==422)return null;if(r.ok)return await r.json();e=r.status}catch(x){e=x}await new Promise(r=>setTimeout(r,800*(a+1)))}
+throw e||new Error('weak')}
+async function saveLead(d){const l={...blank(),...d,id:uid(),ts:new Date().toISOString(),by:S.user.name,event:curEvent()?.name||'',synced:false};await put('leads',l);return l}
+// ===== Capture =====
 let stream;
 async function openCam(){const m=document.createElement('div');m.className='modal';m.id='cam';m.innerHTML='<div><video id="v" autoplay playsinline muted></video><div class="row" style="margin-top:10px"><button id="cx">Cancel</button><button class="p" id="snap">Capture</button></div></div>';document.body.append(m);
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});$('#v').srcObject=stream}catch{closeCam();alert('Camera unavailable. Use Upload instead.');return}
- $('#cx').onclick=closeCam;$('#snap').onclick=async()=>{const v=$('#v'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);closeCam();c.toBlob(b=>processOne(b),'image/jpeg',.9)}}
+try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});$('#v').srcObject=stream}catch{closeCam();alert('Camera unavailable. Use Upload instead.');return}
+$('#cx').onclick=closeCam;$('#snap').onclick=()=>{const v=$('#v'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);closeCam();c.toBlob(b=>processOne(b),'image/jpeg',.9)}}
 function closeCam(){stream&&stream.getTracks().forEach(t=>t.stop());$('#cam')?.remove()}
-async function processOne(file){const blob=await shrink(file);S.img=blob;S.cur=blank();S.review=false;S.msg='Reading card…';render();
- try{const d=await extract(blob);if(!d){S.msg='Could not read this card. Retake or enter manually.';S.img=null}else{Object.assign(S.cur,d);S.msg='';S.review=true}}
- catch{S.msg='';render();weak(blob);return}render()}
+async function processOne(file){const blob=await shrink(file);S.img=blob;S.cur=blank();S.msg='Reading card…';render();
+try{const d=await extract(blob);if(!d){S.msg='Could not read this card. Retake or enter manually.';S.img=null;S.cur=null;render()}else{Object.assign(S.cur,d);S.msg='';render();review()}}
+catch{S.msg='';render();weak(blob)}}
 function weak(blob){const m=document.createElement('div');m.className='modal';m.innerHTML='<div><h3>Network is weak</h3><p>Card details could not be fetched. Save the photo and extract it later.</p><div class="row"><button id="wc">Discard</button><button class="p" id="ws">Save Card Image for Later</button></div></div>';document.body.append(m);
- $('#wc').onclick=()=>{m.remove();S.img=null;S.cur=null;render()};
- $('#ws').onclick=async()=>{await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});m.remove();S.img=null;S.cur=null;S.msg='Saved to AI Queue.';await load();render()}}
+$('#wc').onclick=()=>{m.remove();S.img=null;S.cur=null;render()};
+$('#ws').onclick=async()=>{await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});m.remove();S.img=null;S.cur=null;S.msg='Saved to AI Queue.';await load();render()}}
 async function batch(files){const list=[...files];let n=0,skip=0,fail=0,i=0;
- const one=async f=>{const key=f.name+f.size+f.lastModified;if(await get('done',key)){skip++;return}
-  try{const blob=await shrink(f),d=await extract(blob);if(d){await saveLead(d);n++}else fail++;await put('done',{id:key})}
-  catch{const blob=await shrink(f);await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});fail++;await put('done',{id:key})}
-  S.msg=`Batch ${n+skip+fail}/${list.length}…`;render()};
- await Promise.all([0,1,2].map(async()=>{while(i<list.length)await one(list[i++])}));
- S.msg=`Batch done: ${n} saved, ${skip} skipped (already done), ${fail} failed/queued.`;await load();render()}
+const one=async f=>{const key=f.name+f.size+f.lastModified;if(await get('done',key)){skip++;return}
+try{const blob=await shrink(f),d=await extract(blob);if(d){await saveLead(d);n++}else fail++;await put('done',{id:key})}
+catch{const blob=await shrink(f);await put('queue',{id:uid(),blob,user:S.user.name,ts:Date.now()});fail++;await put('done',{id:key})}
+S.msg=`Batch ${n+skip+fail}/${list.length}…`;render()};
+await Promise.all([0,1,2].map(async()=>{while(i<list.length)await one(list[i++])}));
+S.msg=`Batch done: ${n} saved, ${skip} skipped (already done), ${fail} failed/queued.`;await load();render();sync()}
 async function resumeQueue(){const q=await all('queue');let n=0;
- for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
- S.msg=`AI Queue: ${n} extracted.`;await load();render()}
-const ready=()=>S.cur&&(S.cur.name.trim()||S.cur.phone.trim())&&(S.mode==='manual'||S.img);
-async function commit(){await saveLead(S.cur);S.cur=null;S.img=null;S.mode=null;S.review=false;S.msg='Lead saved ✓';await load();render()}
-// ===== Google / Sheets =====
-function gtoken(cb){if(S.tok)return cb(S.tok);if(!window.google)return alert('Google script not loaded (offline?).');
- google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:r=>{if(r.access_token){S.tok=r.access_token;setTimeout(()=>S.tok=null,3300e3);cb(S.tok)}}}).requestAccessToken()}
-const gf=(u,o={})=>fetch(u,{...o,headers:{Authorization:'Bearer '+S.tok,'Content-Type':'application/json'}}).then(async r=>{if(!r.ok)throw new Error(await r.text());return r.json()});
-function googleLogin(){gtoken(async()=>{const u=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+S.tok}}).then(r=>r.json());setUser(u.name||u.email,u.email)})}
-function setUser(name,email){S.user={name,email};localStorage.arbUser=JSON.stringify(S.user);render()}
-async function createSheet(){gtoken(async()=>{try{
- const f=await gf("https://www.googleapis.com/drive/v3/files?q="+encodeURIComponent("name='Arboreal Master Leads' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false")+"&fields=files(id)");
- let id=f.files[0]?.id;
- if(!id){const s=await gf('https://sheets.googleapis.com/v4/spreadsheets',{method:'POST',body:JSON.stringify({properties:{title:'Arboreal Master Leads'},sheets:[{properties:{title:'Leads'}}]})});id=s.spreadsheetId;
-  await gf(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/Leads!A1:append?valueInputOption=RAW`,{method:'POST',body:JSON.stringify({values:[HDR]})})}
- S.sheet=id;localStorage.arbSheet=id;S.msg='Master sheet linked.'}catch(e){S.msg='Sheet error: '+e.message.slice(0,120)}render()})}
-function linkSheet(){const v=prompt('Paste Master Sheet URL or ID');if(!v)return;S.sheet=(v.match(/\/d\/([\w-]+)/)||[0,v.trim()])[1];localStorage.arbSheet=S.sheet;render()}
-const row=l=>[l.id,l.ts,l.by,...F.map(f=>l[f[0]]),l.priority,(l.interests||[]).join(', '),l.notes];
-async function syncAll(){if(!S.sheet)return alert('Link the master sheet first.');gtoken(async()=>{try{
- const pend=(await all('leads')).filter(l=>!l.synced);
- const ex=await gf(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheet}/values/Leads!A:A`);const have=new Set((ex.values||[]).flat());
- const fresh=pend.filter(l=>!have.has(l.id));
- if(fresh.length)await gf(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheet}/values/Leads!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{method:'POST',body:JSON.stringify({values:fresh.map(row)})});
- for(const l of pend){l.synced=true;await put('leads',l)}
- S.msg=`Synced ${fresh.length} new lead(s); ${pend.length-fresh.length} duplicate(s) skipped.`}catch(e){S.msg='Sync failed: '+e.message.slice(0,120)}await load();render()})}
-function csv(){const rows=[HDR,...S.leads.map(row)];const t=rows.map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download='arboreal-leads.csv';a.click()}
+for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
+S.msg=`AI Queue: ${n} extracted.`;await load();render();sync()}
+const ready=()=>S.cur&&(S.cur.name.trim()||S.cur.phone.trim());
+async function commit(){await saveLead(S.cur);S.cur=null;S.img=null;S.mode=null;S.msg='Lead saved ✓';await load();render();sync()}
+const formHTML=()=>F.map(f=>`<label>${f[1]}</label><input data-f="${f[0]}" value="${esc(S.cur[f[0]])}">`).join('')+`<label>Visitor Interest</label>`+TAGS.map(t=>`<span class="chip ${S.cur.interests.includes(t)?'on':''}" data-t="${t}">${t}</span>`).join('')+`<label>Conversation Notes</label><textarea data-n rows="3">${esc(S.cur.notes)}</textarea>`;
+function bindForm(root,cb){root.querySelectorAll('[data-f]').forEach(i=>i.oninput=()=>{S.cur[i.dataset.f]=i.value;cb&&cb()});
+root.querySelectorAll('[data-t]').forEach(c=>c.onclick=()=>{const a=S.cur.interests,t=c.dataset.t;a.includes(t)?a.splice(a.indexOf(t),1):a.push(t);c.classList.toggle('on')});
+const n=root.querySelector('[data-n]');if(n)n.oninput=()=>S.cur.notes=n.value}
+function review(){$('#rv')?.remove();const m=document.createElement('div');m.className='modal';m.id='rv';
+m.innerHTML=`<div style="max-height:90vh;overflow:auto"><h3>Review Card Details</h3><p class="mu">Check the details and edit if needed. Event: <b>${esc(curEvent()?.name||'none')}</b></p><button class="p" id="rs" style="width:100%" ${ready()?'':'disabled'}>Save the Lead</button><div>${formHTML()}</div><br><button id="rx" style="width:100%">Discard</button></div>`;
+document.body.append(m);bindForm(m,()=>$('#rs').disabled=!ready());
+$('#rs').onclick=()=>{m.remove();commit()};$('#rx').onclick=()=>{m.remove();S.cur=null;S.img=null;render()}}
+// ===== Auto sync to master sheet via Apps Script =====
+const row=l=>[l.id,l.ts,l.by,l.event||'',...F.map(f=>l[f[0]]),(l.interests||[]).join(', '),l.notes];
+let syncing=false;
+async function pushEvents(){const r=await fetch(url(),{method:'POST',body:JSON.stringify({action:'events',events:S.events})});if(!(await r.json()).ok)throw 0;localStorage.removeItem('arbEvDirty')}
+async function pullEvents(){const j=await(await fetch(url()+'?action=events')).json();if(j.events){S.events=j.events;localStorage.arbEvents=JSON.stringify(S.events)}}
+async function sync(manual){
+if(!cfg()){if(manual){S.msg='Add the Apps Script URL first.';render()}return}
+if(syncing||!navigator.onLine)return;syncing=true;
+try{localStorage.arbEvDirty?await pushEvents():await pullEvents();
+const pend=(await all('leads')).filter(l=>!l.synced);
+for(let i=0;i<pend.length;i+=50){const b=pend.slice(i,i+50);
+const r=await fetch(url(),{method:'POST',body:JSON.stringify({action:'leads',rows:b.map(row)})});
+if(!(await r.json()).ok)throw 0;for(const l of b){l.synced=true;await put('leads',l)}}
+S.stat='Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});if(manual)S.msg='Synced ✓'}
+catch{S.stat='Sync pending';if(manual)S.msg='Sync failed. Check the URL and internet.'}
+syncing=false;await load();const st=$('#st');if(st)st.textContent=S.stat;if(!$('.modal')&&S.tab!=='capture'||manual)render()}
+// ===== Events =====
+function addEv(){const n=$('#en').value.trim(),a=$('#es').value,b=$('#ee').value;if(!n||!a||!b||b<a){alert('Enter a name and valid start/end dates.');return}
+S.events.push({id:uid(),name:n,start:a,end:b});evSave()}
+function delEv(id){if(!confirm('Delete this event? Past leads keep their event name.'))return;S.events=S.events.filter(x=>x.id!==id);if(localStorage.arbEv===id)localStorage.removeItem('arbEv');evSave()}
+function evSave(){localStorage.arbEvents=JSON.stringify(S.events);localStorage.arbEvDirty=1;render();sync()}
+function csv(){const t=[HDR,...S.leads.map(row)].map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download='arboreal-leads.csv';a.click()}
 async function load(){S.leads=(await all('leads')).sort((a,b)=>b.ts.localeCompare(a.ts));S.queue=(await all('queue')).length}
-// ===== Render =====
+function setUser(name,email){S.user={name,email};localStorage.arbUser=JSON.stringify(S.user);render();sync()}
+// ===== Views =====
 function render(){const A=$('#app');
- if(!S.user){A.innerHTML=`<main style="padding-top:40px"><div class="card" style="text-align:center"><img src="${LOGO}" width="72"><h2>Arboreal Lead Capture</h2><p class="mu">Sign in so each lead shows who captured it.</p>
- <label>Name / Username</label><input id="un"><label>Email (optional)</label><input id="ue" type="email"><br><br>
- <button class="p" style="width:100%" onclick="const n=$('#un').value.trim();n?setUser(n,$('#ue').value.trim()):alert('Enter a name')">Continue</button><br><br>
- <button style="width:100%" onclick="googleLogin()">Sign in with Google</button></div></main>`;return}
- const pend=S.leads.filter(l=>!l.synced).length;
- let h=`<header><img src="${LOGO}"><div><b>Arboreal Leads</b><span>${esc(S.user.name)}</span></div><div class="sp"></div><button class="sm" onclick="localStorage.removeItem('arbUser');S.user=null;render()">Switch User</button></header><main>`;
- if(S.msg)h+=`<div class="card" style="border-color:var(--g)">${esc(S.msg)}</div>`;
- if(S.tab==='capture')h+=capture();else if(S.tab==='leads')h+=leads();else h+=master(pend);
- h+=`</main><nav>${['capture','leads','master'].map(t=>`<button class="tab ${S.tab===t?'on':''}" onclick="S.tab='${t}';S.msg='';render()">${{capture:'Capture',leads:'Leads ('+S.leads.length+')',master:'Master Sheet'}[t]}</button>`).join('')}</nav>`;
- A.innerHTML=h;bind()}
+if(!S.user){A.innerHTML=`<main style="padding-top:40px"><div class="card" style="text-align:center"><img src="${LOGO}" width="72"><h2>Arboreal Lead Capture</h2><p class="mu">Enter your name so each lead shows who captured it.</p><label>Name / Username</label><input id="un"><label>Email (optional)</label><input id="ue" type="email"><br><br><button class="p" style="width:100%" onclick="const n=$('#un').value.trim();n?setUser(n,$('#ue').value.trim()):alert('Enter a name')">Continue</button></div></main>`;return}
+let h=`<header><img src="${LOGO}"><div><b>Arboreal Leads</b><span>${esc(S.user.name)} · <i id="st">${esc(S.stat)}</i></span></div><div class="sp"></div><button class="sm" onclick="localStorage.removeItem('arbUser');S.user=null;render()">Switch User</button></header><main>`;
+if(S.msg)h+=`<div class="card" style="border-color:var(--g)">${esc(S.msg)}</div>`;
+h+=S.tab==='capture'?capture():S.tab==='leads'?leads():settings();
+h+=`</main><nav>${['capture','leads','settings'].map(t=>`<button class="tab ${S.tab===t?'on':''}" onclick="S.tab='${t}';S.msg='';render()">${{capture:'Capture',leads:'Leads ('+S.leads.length+')',settings:'Settings'}[t]}</button>`).join('')}</nav>`;
+A.innerHTML=h;bind()}
+function evPicker(){const c=curEvent(),o=localStorage.arbEv||'';return `<div class="card"><label style="margin-top:0">Event for new leads</label><select id="evsel"><option value="">Auto (by event dates)</option>${S.events.map(e=>`<option value="${e.id}" ${o===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select><div class="mu">Saving to: <b>${esc(c?c.name:'No event (add one in Settings)')}</b></div></div>`}
 function capture(){
- if(!S.mode)return `<h2>Capture</h2><button class="big p" onclick="S.mode='scan';S.cur=null;S.msg='';render();openCam()">⚡ Scan a Card (Instant ⚡)<small>Live rear camera, or upload single / batch</small></button><button class="big" onclick="S.mode='manual';S.cur=blank();S.msg='';render()">Enter Details Manually<small>Clean entry form</small></button>`;
- let h=`<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.img=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div>`;
- if(S.mode==='scan'){h+=`<div class="row" style="margin-bottom:12px"><button onclick="openCam()">📷 Camera</button><label class="chip" style="text-align:center;margin:0;padding:11px"><input type="file" id="up" accept="image/*" multiple hidden>Upload (single / batch)</label></div>`;
-  if(S.img)h+=`<img class="prev" style="background:#f5f5f4;object-fit:contain" src="${URL.createObjectURL(S.img)}">`;
-  if(S.cur&&S.review&&!S.edit)h+=`<div class="card" style="margin-top:12px"><h3>Review Card Details</h3>${F.map(f=>S.cur[f[0]]?`<div><span class="mu">${f[1]}:</span> ${esc(S.cur[f[0]])}</div>`:'').join('')}<br><button onclick="S.edit=1;render()">Review &amp; Edit Card Details</button></div>`}
- if(S.cur&&(S.mode==='manual'||S.edit||(S.cur&&!S.review&&S.img)))h+=form();
- else if(S.cur&&S.review)h+=extra();
- return h}
-function extra(){return `<div class="card">${prio()}${tags()}<label>Conversation Notes</label><textarea id="nt" rows="3">${esc(S.cur.notes)}</textarea></div>`}
-function prio(){return `<label>Lead Priority</label>${['Hot','Warm','Cold'].map(p=>`<span class="chip ${S.cur.priority===p?'on':''}" data-p="${p}">${p}</span>`).join('')}`}
-function tags(){return `<label>Visitor Interest</label>${TAGS.map(t=>`<span class="chip ${S.cur.interests.includes(t)?'on':''}" data-t="${t}">${t}</span>`).join('')}`}
-function form(){return `<div class="card">${F.map(f=>`<label>${f[1]}</label><input data-f="${f[0]}" value="${esc(S.cur[f[0]])}">`).join('')}${prio()}${tags()}<label>Conversation Notes</label><textarea id="nt" rows="3">${esc(S.cur.notes)}</textarea></div>`}
-function leads(){return `<div class="row" style="margin-bottom:12px"><button onclick="csv()">Export CSV</button><button ${S.queue?'':'disabled'} onclick="resumeQueue()">Resume AI Queue (${S.queue})</button></div>`+(S.leads.length?S.leads.map(l=>`<div class="card"><b>${esc(l.name||l.phone)}</b> <span class="tag ${l.priority}">${l.priority}</span> ${l.synced?'<span class="tag">synced</span>':''}<div class="mu">${esc([l.designation,l.company].filter(Boolean).join(' · '))}</div><div class="mu">${esc(l.phone)} ${esc(l.email)}</div><div class="mu">by ${esc(l.by)}</div></div>`).join(''):'<p class="mu">No leads yet.</p>')}
-function master(p){return `<h2>Master Sheet</h2><div class="card"><p>${S.sheet?`Linked: <a href="https://docs.google.com/spreadsheets/d/${S.sheet}" target="_blank">Arboreal Master Leads</a>`:'Not linked yet.'}</p><div class="row"><button class="p" onclick="createSheet()">Create / Find Sheet</button><button onclick="linkSheet()">Link by URL</button></div>${S.sheet?`<br><button onclick="navigator.clipboard.writeText(location.origin+'/#sheet=${S.sheet}');S.msg='Share link copied. Open it on other phones.';render()">Copy share link for team phones</button>`:''}</div>
- <div class="card"><b>${p} pending lead(s)</b> from all usernames on this phone.<br><br><button class="p" style="width:100%" ${p&&S.sheet?'':'disabled'} onclick="syncAll()">Sync all to Master Sheet</button><p class="mu">Duplicates are skipped by Lead ID. Each phone syncs its own pending leads.</p></div>`}
+if(!S.mode)return `<h2>Capture</h2>${evPicker()}<button class="big p" onclick="S.mode='scan';S.cur=null;S.msg='';render();openCam()">⚡ Scan a Card (Instant ⚡)<small>Live rear camera, or upload single / batch</small></button><button class="big" onclick="S.mode='manual';S.cur=blank();S.msg='';render()">Enter Details Manually<small>Clean entry form</small></button>`;
+if(S.mode==='manual')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div><div class="card" id="mf">${S.cur?formHTML():''}</div>`;
+return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.img=null;render()">← Back</button></div><div class="row" style="margin-bottom:12px"><button class="p" onclick="openCam()">📷 Camera</button><label class="chip" style="text-align:center;margin:0;padding:11px"><input type="file" id="up" accept="image/*" multiple hidden>Upload (single / batch)</label></div>${S.img?`<img class="prev" src="${URL.createObjectURL(S.img)}">`:''}`}
+function leads(){return `<div class="row" style="margin-bottom:12px"><button onclick="csv()">Export CSV</button><button ${S.queue?'':'disabled'} onclick="resumeQueue()">Resume AI Queue (${S.queue})</button></div>`+(S.leads.length?S.leads.map(l=>`<div class="card"><b>${esc(l.name||l.phone)}</b> ${l.event?`<span class="tag ev">${esc(l.event)}</span>`:''} <span class="tag">${l.synced?'synced':'pending'}</span><div class="mu">${esc([l.designation,l.company].filter(Boolean).join(' · '))}</div><div class="mu">${esc(l.phone)} ${esc(l.email)}</div><div class="mu">by ${esc(l.by)}</div></div>`).join(''):'<p class="mu">No leads yet.</p>')}
+function settings(){const p=S.leads.filter(l=>!l.synced).length;
+return `<h2>Settings</h2><div class="card"><h3>Master Sheet</h3><label>Apps Script Web App URL</label><input id="su" value="${esc(url().startsWith('PASTE')?'':url())}" placeholder="https://script.google.com/macros/s/.../exec"><br><br><div class="row"><button id="sus">Save URL</button><button class="p" onclick="sync(true)">Sync now</button></div><p class="mu">${p} lead(s) waiting. Leads sync automatically when online, whoever is logged in.</p></div>
+<div class="card"><h3>Events</h3><p class="mu">Leads are tagged with the event whose dates include today.</p>${S.events.length?S.events.map(e=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)"><div style="flex:1"><b>${esc(e.name)}</b><div class="mu">${e.start} → ${e.end}</div></div><button class="sm" onclick="delEv('${e.id}')">Delete</button></div>`).join(''):'<p class="mu">No events yet.</p>'}
+<label>Event name</label><input id="en" placeholder="e.g. Anuga 2027"><div class="row"><div><label>Start date</label><input id="es" type="date"></div><div><label>End date</label><input id="ee" type="date"></div></div><br><button class="p" style="width:100%" onclick="addEv()">Add Event</button></div>`}
 function bind(){
- document.querySelectorAll('[data-f]').forEach(i=>i.oninput=()=>{S.cur[i.dataset.f]=i.value;const b=$('#save');if(b)b.disabled=!ready()});
- document.querySelectorAll('[data-p]').forEach(c=>c.onclick=()=>{S.cur.priority=c.dataset.p;render()});
- document.querySelectorAll('[data-t]').forEach(c=>c.onclick=()=>{const a=S.cur.interests,t=c.dataset.t;a.includes(t)?a.splice(a.indexOf(t),1):a.push(t);render()});
- const nt=$('#nt');if(nt)nt.oninput=()=>S.cur.notes=nt.value;
- const sv=$('#save');if(sv)sv.onclick=()=>{S.edit=0;commit()};
- const up=$('#up');if(up)up.onchange=()=>{const f=up.files;if(f.length===1)processOne(f[0]);else if(f.length)batch(f)}}
-load().then(render);
+if(S.mode==='manual'&&S.cur){const c=$('#mf');bindForm(c,()=>{const b=$('#save');if(b)b.disabled=!ready()});const sv=$('#save');if(sv)sv.onclick=commit}
+const up=$('#up');if(up)up.onchange=()=>{const f=up.files;if(f.length===1)processOne(f[0]);else if(f.length)batch(f)};
+const es=$('#evsel');if(es)es.onchange=()=>{es.value?localStorage.arbEv=es.value:localStorage.removeItem('arbEv');render()};
+const su=$('#sus');if(su)su.onclick=()=>{localStorage.arbScript=$('#su').value.trim();S.msg='URL saved.';sync(true)}}
+load().then(()=>{render();sync()});
+setInterval(()=>sync(),30000);addEventListener('online',()=>sync());
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js');
 </script></body></html>
