@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Arboreal Leads</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Arboreal LeadIQ</title>
 <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#14532D">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@600;700&family=Source+Sans+3:wght@400;600&display=swap">
 <style>
@@ -30,7 +30,7 @@ const SCRIPT_URL='https://script.google.com/macros/s/AKfycbycA7zfAYZkEg9e8kJsNoK
 const LOGO='https://cdn.shopify.com/s/files/1/0104/1711/1091/files/Arboreal_logo_1x1_without_bg_1.png';
 const F=[['name','Full Name'],['phone','Mobile / Phone'],['company','Company'],['designation','Designation'],['email','Email'],['altPhone','Alternate Phone'],['website','Website'],['address','City / Address']];
 const TAGS=['Sugar reduction','Stevia','Protein','Cocoa alternatives','Fiber','Samples','Pricing','Partnership'];
-const HDR=['Lead ID','Captured At','Captured By','Event',...F.map(f=>f[1]),'Interests','Notes'];
+const HDR=['Lead ID','Captured At','Captured By','Event',...F.map(f=>f[1]),'Interests','Notes','Boilerplate','Relevance Score','Relevance Reason','Potential Requirements','Top 5 Insights & Pitch','Relationship Tips','Intel Confidence'];
 const db=new Promise((ok,no)=>{const r=indexedDB.open('arb',1);r.onupgradeneeded=()=>['leads','queue','done'].forEach(s=>r.result.createObjectStore(s,{keyPath:'id'}));r.onsuccess=()=>ok(r.result);r.onerror=no});
 const tx=async(s,m,f)=>{const d=await db;return new Promise((ok,no)=>{const r=f(d.transaction(s,m).objectStore(s));r.onsuccess=()=>ok(r.result);r.onerror=no})};
 const put=(s,v)=>tx(s,'readwrite',o=>o.put(v)),all=s=>tx(s,'readonly',o=>o.getAll()),del=(s,k)=>tx(s,'readwrite',o=>o.delete(k)),get=(s,k)=>tx(s,'readonly',o=>o.get(k));
@@ -50,14 +50,14 @@ async function extract(blob){const image=await b64(blob);let e;
 async function saveLead(d){const l={...blank(),...d,id:uid(),ts:new Date().toISOString(),by:S.user.name,event:curEvent()?.name||'',synced:false};await put('leads',l);return l}
 // ===== Capture =====
 let stream;
-async function openCam(){warm();const m=document.createElement('div');m.className='modal';m.id='cam';m.innerHTML='<div><video id="v" autoplay playsinline muted></video><div class="row" style="margin-top:10px"><button id="cx">Cancel</button><button class="p" id="snap">Capture</button></div></div>';document.body.append(m);
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});$('#v').srcObject=stream}catch{closeCam();alert('Camera unavailable. Use Upload instead.');return}
+async function openCam(){warm();const m=document.createElement('div');m.className='modal';m.id='cam';m.innerHTML='<div><p class="mu" id="cm">Starting camera…</p><video id="v" autoplay playsinline muted style="min-height:220px"></video><div class="row" style="margin-top:10px"><button id="cx">Cancel</button><button class="p" id="snap">Capture</button></div></div>';document.body.append(m);
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});const v=$('#v');v.onplaying=()=>$('#cm')?.remove();v.srcObject=stream;v.play().catch(()=>{})}catch{closeCam();alert('Camera unavailable. Use Upload instead.');return}
  $('#cx').onclick=closeCam;$('#snap').onclick=()=>{const v=$('#v'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);closeCam();c.toBlob(b=>processOne(b),'image/jpeg',.9)}}
 function closeCam(){stream&&stream.getTracks().forEach(t=>t.stop());$('#cam')?.remove()}
 const warm=()=>fetch('/api/extract').catch(()=>{});
-async function processOne(file){const tok=S.tok=uid();const blob=await shrink(file);S.img=blob;S.cur=blank();render();review(true);
+async function processOne(file){const tok=S.tok=uid();S.profile=S.profileP=S.intel=S.intelP=null;S.img=file;S.cur=blank();render();review(true);const blob=await shrink(file);if(S.tok!==tok)return;S.img=blob;
  try{const d=await extract(blob);if(S.tok!==tok)return;
-  if(!d){closeRv();S.msg='Could not read this card. Retake or enter manually.';S.img=null;S.cur=null;render()}else fillIn(d)}
+  if(!d){closeRv();S.msg='Could not read this card. Retake or enter manually.';S.img=null;S.cur=null;render()}else{fillIn(d);startProfile(d,tok)}}
  catch{if(S.tok!==tok)return;closeRv();render();weak(blob)}}
 function weak(blob){const m=document.createElement('div');m.className='modal';m.innerHTML='<div><h3>Network is weak</h3><p>Card details could not be fetched. Save the photo and extract it later.</p><div class="row"><button id="wc">Discard</button><button class="p" id="ws">Save Card Image for Later</button></div></div>';document.body.append(m);
  $('#wc').onclick=()=>{m.remove();S.img=null;S.cur=null;render()};
@@ -73,7 +73,25 @@ async function resumeQueue(){const q=await all('queue');let n=0;
  for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
  S.msg=`AI Queue: ${n} extracted.`;await load();render();sync()}
 const ready=()=>S.cur&&(S.cur.name.trim()||S.cur.phone.trim());
-async function commit(){await saveLead(S.cur);S.cur=null;S.img=null;S.mode=null;S.msg='Lead saved ✓';await load();render();sync()}
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.ok?r.json():null).catch(()=>null);
+const pay=c=>({company:c.company,name:c.name,designation:c.designation,website:c.website,email:c.email,address:c.address});
+const profileFor=c=>(c.company||'').trim()?post('/api/profile',pay(c)):null;
+const intelFor=c=>(c.company||'').trim()?post('/api/research',pay(c)):null;
+async function commit(){const pr=S.profile||S.profileP||profileFor(S.cur),it=S.intel||S.intelP;
+ const l=await saveLead({...S.cur,profile:S.profile,intel:S.intel});S.cur=null;S.img=null;S.mode=null;S.profile=S.profileP=S.intel=S.intelP=null;S.msg='Lead saved ✓';await load();render();sync();
+ for(const [k,p,done] of [['profile',pr,l.profile],['intel',it,l.intel]])if(!done&&p&&p.then)p.then(async r=>{if(!r)return;const x=await get('leads',l.id);x[k]=r;x.synced=false;await put('leads',x);await load();sync()})}
+const LI=a=>(a||[]).map(x=>`<li>${esc(x)}</li>`).join('');
+const sc=n=>n>=8?'#dcfce7':n>=5?'#fef3c7':'#f5f5f4';
+function profileHTML(p){return `<div><span class="tag" style="background:${sc(p.score)};font-weight:700">Relevance ${p.score||'?'}/10</span> <span class="mu">${esc(p.reason)}</span></div><p style="color:var(--tx);margin:6px 0">${esc(p.boilerplate)}</p><b>Potential requirement</b><div>${(p.requirements||[]).map(r=>`<span class="chip on">${esc(r.product)}</span>`).join('')}</div><ul class="mu">${(p.requirements||[]).map(r=>`<li>${esc(r.why)}</li>`).join('')}</ul><div class="mu">Confidence: ${esc(p.confidence||'n/a')}. Verify before quoting.</div>`}
+function intelHTML(r){return (r.insights&&r.insights.length?`<ol style="padding-left:18px;margin:6px 0">${r.insights.map(x=>`<li style="margin-bottom:8px"><span style="color:var(--tx)">${esc(x.insight)}</span><br><b style="color:var(--g)">Pitch:</b> ${esc(x.pitch)}</li>`).join('')}</ol>`:'<p>No reliable insights found for this company.</p>')+(r.relationship_tips&&r.relationship_tips.length?`<b>Build the relationship</b><ul class="mu">${LI(r.relationship_tips)}</ul>`:'')+`<div class="mu">Confidence: ${esc(r.confidence||'n/a')}. Based on public web info, please verify.</div>`}
+function startProfile(d,tok){const pf=$('#pf'),gi=$('#gi');
+ S.profileP=profileFor(d);
+ if(!S.profileP){if(pf)pf.textContent='No company name found on the card.'}
+ else{if(pf)pf.textContent='Preparing quick profile…';S.profileP.then(r=>{if(S.tok!==tok)return;S.profile=r;const e=$('#pf');if(e)e.innerHTML=r?profileHTML(r):'Quick profile unavailable right now.'})}
+ if(gi&&(d.company||'').trim()){gi.disabled=false;gi.onclick=()=>{gi.disabled=true;gi.textContent='Researching…';const b=$('#ib');if(b)b.textContent='Searching the web…';
+  S.intelP=intelFor({...S.cur,...d});S.intelP.then(r=>{if(S.tok!==tok)return;S.intel=r;const e=$('#ib');if(e)e.innerHTML=r?intelHTML(r):'Could not research right now. Try again.';const g=$('#gi');if(g){g.textContent=r?'Done':'Retry';g.disabled=!!r}})}}}
+async function leadAction(id,k,btn){btn.disabled=true;btn.textContent='Working…';const x=await get('leads',id);const r=await(k==='intel'?intelFor(x):profileFor(x));
+ if(!r){btn.disabled=false;btn.textContent='Failed, tap to retry';return}x[k]=r;x.synced=false;await put('leads',x);await load();render();sync()}
 const formHTML=()=>F.map(f=>`<label>${f[1]}</label><input data-f="${f[0]}" value="${esc(S.cur[f[0]])}">`).join('')+`<label>Visitor Interest</label>`+TAGS.map(t=>`<span class="chip ${S.cur.interests.includes(t)?'on':''}" data-t="${t}">${t}</span>`).join('')+`<label>Conversation Notes</label><textarea data-n rows="3">${esc(S.cur.notes)}</textarea>`;
 function bindForm(root,cb){root.querySelectorAll('[data-f]').forEach(i=>i.oninput=()=>{S.cur[i.dataset.f]=i.value;cb&&cb()});
  root.querySelectorAll('[data-t]').forEach(c=>c.onclick=()=>{const a=S.cur.interests,t=c.dataset.t;a.includes(t)?a.splice(a.indexOf(t),1):a.push(t);c.classList.toggle('on')});
@@ -81,7 +99,7 @@ function bindForm(root,cb){root.querySelectorAll('[data-f]').forEach(i=>i.oninpu
 let RV={};
 function closeRv(){clearInterval(RV.t);$('#rv')?.remove()}
 function review(loading){closeRv();const m=document.createElement('div');m.className='modal';m.id='rv';
- m.innerHTML=`<div style="max-height:92vh;overflow:auto"><h3>Review Card Details</h3>${S.img?`<img class="prev" style="max-height:110px;margin-bottom:8px" src="${URL.createObjectURL(S.img)}">`:''}${loading?`<div class="bar"><i id="pb"></i></div><p class="mu" id="ps">✓ Card captured</p>`:''}<p class="mu">Event: <b>${esc(curEvent()?.name||'none')}</b>. You can add interests and notes while it reads.</p><button class="p" id="rs" style="width:100%" disabled>Save the Lead</button><div>${formHTML()}</div><br><button id="rx" style="width:100%">Discard</button></div>`;
+ m.innerHTML=`<div style="max-height:92vh;overflow:auto"><h3>Review Card Details</h3>${S.img?`<img class="prev" style="max-height:110px;margin-bottom:8px" src="${URL.createObjectURL(S.img)}">`:''}${loading?`<div class="bar"><i id="pb"></i></div><p class="mu" id="ps">✓ Card captured</p>`:''}<p class="mu">Event: <b>${esc(curEvent()?.name||'none')}</b>. You can add interests and notes while it reads.</p><button class="p" id="rs" style="width:100%" disabled>Save the Lead</button><div class="card" style="margin-top:10px"><b>Quick Profile</b><div id="pf" class="mu">Waiting for card details…</div></div><div class="card"><div class="row" style="align-items:center"><b>Company Intel</b><button class="sm" id="gi" disabled>Generate Intel</button></div><div id="ib" class="mu">Optional: top 5 insights with pitch angles (uses web search).</div></div><div>${formHTML()}</div><br><button id="rx" style="width:100%">Discard</button></div>`;
  document.body.append(m);bindForm(m,()=>$('#rs').disabled=!ready());
  if(loading){m.querySelectorAll('[data-f]').forEach(i=>{i.readOnly=true;i.classList.add('sk')});const st=['✓ Card captured','Reading text…','Finding name & phone…','Checking company & email…','Almost there…'];let k=0;RV.t=setInterval(()=>{k=Math.min(k+1,st.length-1);const p=$('#ps');if(p)p.textContent=st[k]},1300)}else $('#rs').disabled=!ready();
  $('#rs').onclick=()=>{closeRv();commit()};$('#rx').onclick=()=>{S.tok=null;closeRv();S.cur=null;S.img=null;render()}}
@@ -89,7 +107,7 @@ function fillIn(d){clearInterval(RV.t);const ks=F.map(f=>f[0]).filter(k=>d[k]);
  ks.forEach((k,i)=>setTimeout(()=>{if(!S.cur)return;S.cur[k]=d[k];const el=$(`#rv [data-f="${k}"]`);if(el){el.value=d[k];el.classList.remove('sk');el.classList.add('pop')}},i*80));
  setTimeout(()=>{const m=$('#rv');if(!m||!S.cur)return;m.querySelectorAll('[data-f]').forEach(i=>{i.readOnly=false;i.classList.remove('sk')});const pb=$('#pb');if(pb){pb.style.animation='none';pb.style.transition='width .25s';pb.style.width='100%'}const p=$('#ps');if(p)p.textContent='✓ Done. Check and save';$('#rs').disabled=!ready()},ks.length*80+120)}
 // ===== Auto sync to master sheet via Apps Script =====
-const row=l=>[l.id,l.ts,l.by,l.event||'',...F.map(f=>l[f[0]]),(l.interests||[]).join(', '),l.notes];
+const row=l=>[l.id,l.ts,l.by,l.event||'',...F.map(f=>l[f[0]]),(l.interests||[]).join(', '),l.notes,...(l.profile?[l.profile.boilerplate,l.profile.score,l.profile.reason,(l.profile.requirements||[]).map(p=>p.product+': '+p.why).join(' | ')]:['','','','']),...(l.intel?[(l.intel.insights||[]).map((x,i)=>(i+1)+'. '+x.insight+' -> '+x.pitch).join(' | '),(l.intel.relationship_tips||[]).join(' | '),l.intel.confidence]:['','','']).map(x=>x??'')];
 let syncing=false;
 async function pushEvents(){const r=await fetch(url(),{method:'POST',body:JSON.stringify({action:'events',events:S.events})});if(!(await r.json()).ok)throw 0;localStorage.removeItem('arbEvDirty')}
 async function pullEvents(){const j=await(await fetch(url()+'?action=events')).json();if(j.events){S.events=j.events;localStorage.arbEvents=JSON.stringify(S.events)}}
@@ -115,25 +133,36 @@ async function load(){S.leads=(await all('leads')).sort((a,b)=>b.ts.localeCompar
 function setUser(name,email){S.user={name,email};localStorage.arbUser=JSON.stringify(S.user);render();sync()}
 // ===== Views =====
 function render(){const A=$('#app');
- if(!S.user){A.innerHTML=`<main style="padding-top:40px"><div class="card" style="text-align:center"><img src="${LOGO}" width="72"><h2>Arboreal Lead Capture</h2><p class="mu">Enter your name so each lead shows who captured it.</p><label>Name / Username</label><input id="un"><label>Email (optional)</label><input id="ue" type="email"><br><br><button class="p" style="width:100%" onclick="const n=$('#un').value.trim();n?setUser(n,$('#ue').value.trim()):alert('Enter a name')">Continue</button></div></main>`;return}
- let h=`<header><img src="${LOGO}"><div><b>Arboreal Leads</b><span>${esc(S.user.name)} · <i id="st">${esc(S.stat)}</i></span></div><div class="sp"></div><button class="sm" onclick="localStorage.removeItem('arbUser');S.user=null;render()">Switch User</button></header><main>`;
+ if(!S.user){A.innerHTML=`<main style="padding-top:40px"><div class="card" style="text-align:center"><img src="${LOGO}" width="72"><h2 style="margin-bottom:2px">Arboreal LeadIQ</h2><div class="mu" style="margin-bottom:10px">Offline-ready lead capture &amp; intelligence</div><p class="mu">Enter your name so each lead shows who captured it.</p><label>Name / Username</label><input id="un"><label>Email (optional)</label><input id="ue" type="email"><br><br><button class="p" style="width:100%" onclick="const n=$('#un').value.trim();n?setUser(n,$('#ue').value.trim()):alert('Enter a name')">Continue</button></div></main>`;return}
+ let h=`<header><img src="${LOGO}"><div><b>Arboreal LeadIQ</b><span>${esc(S.user.name)} · <i id="st">${esc(S.stat)}</i></span></div><div class="sp"></div><button class="sm" onclick="localStorage.removeItem('arbUser');S.user=null;render()">Switch User</button></header><main>`;
  if(S.msg)h+=`<div class="card" style="border-color:var(--g)">${esc(S.msg)}</div>`;
  h+=S.tab==='capture'?capture():S.tab==='leads'?leads():settings();
  h+=`</main><nav>${['capture','leads','settings'].map(t=>`<button class="tab ${S.tab===t?'on':''}" onclick="S.tab='${t}';S.msg='';render()">${{capture:'Capture',leads:'Leads ('+S.leads.length+')',settings:'Settings'}[t]}</button>`).join('')}</nav>`;
  A.innerHTML=h;bind()}
 function evPicker(){const c=curEvent(),o=localStorage.arbEv||'';return `<div class="card"><label style="margin-top:0">Event for new leads</label><select id="evsel"><option value="">Auto (by event dates)</option>${S.events.map(e=>`<option value="${e.id}" ${o===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select><div class="mu">Saving to: <b>${esc(c?c.name:'No event (add one in Settings)')}</b></div></div>`}
 function capture(){
- if(!S.mode)return `<h2>Capture</h2>${evPicker()}<button class="big p" onclick="S.mode='scan';S.cur=null;S.msg='';render();openCam()">⚡ Scan a Card (Instant ⚡)<small>Live rear camera, or upload single / batch</small></button><button class="big" onclick="S.mode='manual';S.cur=blank();S.msg='';render()">Enter Details Manually<small>Clean entry form</small></button>`;
- if(S.mode==='manual')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div><div class="card" id="mf">${S.cur?formHTML():''}</div>`;
+ if(!S.mode)return `<h2>Capture</h2>${evPicker()}<button class="big p" onclick="S.mode='scan';S.cur=null;S.msg='';render();openCam()">⚡ Scan a Card (Instant ⚡)<small>Live rear camera, or upload single / batch</small></button><button class="big" onclick="S.mode='manual';S.cur=blank();S.profile=S.profileP=S.intel=S.intelP=null;S.msg='';render()">Enter Details Manually<small>Clean entry form</small></button><button class="big" onclick="S.mode='intel';S.lk={};S.msg='';render()">🔎 Company Intel<small>Type a company name to get insights that match Arboreal's range</small></button>`;
+ if(S.mode==='intel')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.lk={};render()">← Back</button></div><div class="card"><label style="margin-top:0">Company name</label><input id="lc" value="${esc(S.lk.company)}" placeholder="e.g. Superyou"><label>Website (optional)</label><input id="lw" value="${esc(S.lk.website)}"><label>City (optional)</label><input id="la" value="${esc(S.lk.address)}"><br><br><button class="p" style="width:100%" id="lg">Get Intel</button></div><div id="lo">${lkOut()}</div>`;
+ if(S.mode==='manual')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.profile=S.profileP=S.intel=S.intelP=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div><div class="card" id="mf">${S.cur?formHTML():''}</div>`;
  return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.img=null;render()">← Back</button></div><div class="row" style="margin-bottom:12px"><button class="p" onclick="openCam()">📷 Camera</button><label class="chip" style="text-align:center;margin:0;padding:11px"><input type="file" id="up" accept="image/*" multiple hidden>Upload (single / batch)</label></div>${S.img?`<img class="prev" src="${URL.createObjectURL(S.img)}">`:''}`}
-function leads(){return `<div class="row" style="margin-bottom:12px"><button onclick="csv()">Export CSV</button><button ${S.queue?'':'disabled'} onclick="resumeQueue()">Resume AI Queue (${S.queue})</button></div>`+(S.leads.length?S.leads.map(l=>`<div class="card"><b>${esc(l.name||l.phone)}</b> ${l.event?`<span class="tag ev">${esc(l.event)}</span>`:''} <span class="tag">${l.synced?'synced':'pending'}</span><div class="mu">${esc([l.designation,l.company].filter(Boolean).join(' · '))}</div><div class="mu">${esc(l.phone)} ${esc(l.email)}</div><div class="mu">by ${esc(l.by)}</div></div>`).join(''):'<p class="mu">No leads yet.</p>')}
+const lkOut=()=>{const k=S.lk||{};if(!k.started)return '';const w=(v,ok,bad)=>v===undefined?ok:v?'':bad;
+ return `<div class="card"><b>Quick Profile</b><div class="mu">${w(k.p,'Preparing…','Unavailable right now.')}</div>${k.p?profileHTML(k.p):''}</div><div class="card"><b>Top 5 insights &amp; pitch angles</b><div class="mu">${w(k.i,'Searching the web…','Could not research right now. Try again.')}</div>${k.i?intelHTML(k.i):''}</div><button class="p" style="width:100%" id="ls" ${k.p===undefined&&k.i===undefined?'disabled':''}>Start a lead with this company</button>`};
+function bindLk(){const ls=$('#ls');if(ls)ls.onclick=()=>{const k=S.lk;S.mode='manual';S.cur={...blank(),company:k.company,website:k.website,address:k.address};S.profile=k.p||null;S.intel=k.i||null;S.profileP=k.p?null:k.pp;S.intelP=k.i?null:k.ip;render()}}
+function runLookup(){const c=$('#lc').value.trim();if(!c){alert('Enter a company name');return}
+ const k=S.lk={company:c,website:$('#lw').value.trim(),address:$('#la').value.trim(),started:1};
+ const upd=()=>{if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}};
+ const pl=pay(k);k.pp=post('/api/profile',pl);k.ip=post('/api/research',pl);
+ k.pp.then(r=>{k.p=r;upd()});k.ip.then(r=>{k.i=r;upd()});upd()}
+function leads(){return `<div class="row" style="margin-bottom:12px"><button onclick="csv()">Export CSV</button><button ${S.queue?'':'disabled'} onclick="resumeQueue()">Resume AI Queue (${S.queue})</button></div>`+(S.leads.length?S.leads.map(l=>`<div class="card"><b>${esc(l.name||l.phone)}</b> ${l.event?`<span class="tag ev">${esc(l.event)}</span>`:''} <span class="tag">${l.synced?'synced':'pending'}</span><div class="mu">${esc([l.designation,l.company].filter(Boolean).join(' · '))}</div><div class="mu">${esc(l.phone)} ${esc(l.email)}</div><div class="mu">by ${esc(l.by)}</div>${l.profile?`<span class="tag" style="background:${sc(l.profile.score)}">Relevance ${l.profile.score}/10</span>`:''}${l.profile||l.intel?`<details><summary class="mu">Profile &amp; intel</summary>${l.profile?profileHTML(l.profile):''}${l.intel?intelHTML(l.intel):''}</details>`:''}${l.company?`<div class="row" style="margin-top:6px">${l.profile?'':`<button class="sm" onclick="leadAction('${l.id}','profile',this)">Quick profile</button>`}${l.intel?'':`<button class="sm" onclick="leadAction('${l.id}','intel',this)">Generate intel</button>`}</div>`:''}</div>`).join(''):'<p class="mu">No leads yet.</p>')}
 function settings(){const p=S.leads.filter(l=>!l.synced).length;
  return `<h2>Settings</h2><div class="card"><h3>Master Sheet</h3><button class="p" style="width:100%" onclick="sync(true)">Sync now</button><p class="mu">${p} lead(s) waiting. Leads sync automatically when online, whoever is logged in. Connected to the master sheet.</p></div>
+ <div class="card"><h3>Company intel</h3><p class="mu">A quick profile (boilerplate, relevance score, likely requirement) is added to every scanned card. Full intel with top 5 insights is generated only when you tap Generate Intel, to save AI usage.</p></div>
  <div class="card"><h3>Events</h3><p class="mu">Leads are tagged with the event whose dates include today.</p>${S.events.length?S.events.map(e=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)"><div style="flex:1"><b>${esc(e.name)}</b><div class="mu">${e.start} → ${e.end}</div></div><button class="sm" onclick="delEv('${e.id}')">Delete</button></div>`).join(''):'<p class="mu">No events yet.</p>'}
  <label>Event name</label><input id="en" placeholder="e.g. Anuga 2027"><div class="row"><div><label>Start date</label><input id="es" type="date"></div><div><label>End date</label><input id="ee" type="date"></div></div><br><button class="p" style="width:100%" onclick="addEv()">Add Event</button></div>`}
 function bind(){
  if(S.mode==='manual'&&S.cur){const c=$('#mf');bindForm(c,()=>{const b=$('#save');if(b)b.disabled=!ready()});const sv=$('#save');if(sv)sv.onclick=commit}
- const up=$('#up');if(up)up.onchange=()=>{const f=up.files;if(f.length===1)processOne(f[0]);else if(f.length)batch(f)};
+ const lg=$('#lg');if(lg)lg.onclick=runLookup;bindLk();
+ const up=$('#up');if(up)up.onchange=()=>{const f=[...up.files];up.value='';if(f.length===1)processOne(f[0]);else if(f.length)batch(f)};
  const es=$('#evsel');if(es)es.onchange=()=>{es.value?localStorage.arbEv=es.value:localStorage.removeItem('arbEv');render()}}
 warm();load().then(()=>{render();sync()});
 setInterval(()=>sync(),30000);addEventListener('online',()=>sync());
