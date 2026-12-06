@@ -36,6 +36,12 @@ const db=new Promise((ok,no)=>{const r=indexedDB.open('arb',1);r.onupgradeneeded
 const tx=async(s,m,f)=>{const d=await db;return new Promise((ok,no)=>{const r=f(d.transaction(s,m).objectStore(s));r.onsuccess=()=>ok(r.result);r.onerror=no})};
 const put=(s,v)=>tx(s,'readwrite',o=>o.put(v)),all=s=>tx(s,'readonly',o=>o.getAll()),del=(s,k)=>tx(s,'readwrite',o=>o.delete(k)),get=(s,k)=>tx(s,'readonly',o=>o.get(k));
 const S={user:JSON.parse(localStorage.arbUser||'null'),tab:'capture',mode:null,cur:null,img:null,leads:[],queue:0,msg:'',stat:'',events:JSON.parse(localStorage.arbEvents||'[]')};
+function logErr(src,msg){try{const a=JSON.parse(localStorage.arbLog||'[]');a.unshift({t:new Date().toISOString(),s:src,m:String(msg).slice(0,300)});localStorage.arbLog=JSON.stringify(a.slice(0,50))}catch{}}
+addEventListener('error',e=>logErr('script',e.message));addEventListener('unhandledrejection',e=>logErr('promise',(e.reason&&e.reason.message)||e.reason));
+const getLog=()=>{try{return JSON.parse(localStorage.arbLog||'[]')}catch{return[]}};
+const logTxt=()=>getLog().map(x=>new Date(x.t).toLocaleString()+' | '+x.s+' | '+x.m).join('\n');
+function copyLog(){navigator.clipboard.writeText(logTxt()).then(()=>{S.msg='Log copied.';render()}).catch(()=>{S.msg='Could not copy. Select the text manually.';render()})}
+function clearLog(){localStorage.removeItem('arbLog');render()}
 const $=s=>document.querySelector(s),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const blank=()=>({...Object.fromEntries(F.map(f=>[f[0],''])),interests:[],notes:''});
 const url=()=>SCRIPT_URL,cfg=()=>/^https:\/\/script\.google\.com\//.test(url());
@@ -47,12 +53,12 @@ const b64=b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.
 async function extract(blob){const image=await b64(blob);let e;
  for(let a=0;a<3;a++){try{const r=await fetch('/api/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image})});
   if(r.status==422)return null;if(r.ok)return await r.json();e=r.status}catch(x){e=x}await new Promise(r=>setTimeout(r,800*(a+1)))}
- throw e||new Error('weak')}
+ logErr('card-read','failed after 3 tries: '+((e&&e.message)||e));throw e||new Error('weak')}
 async function saveLead(d){const l={...blank(),...d,id:uid(),ts:new Date().toISOString(),by:S.user.name,event:curEvent()?.name||'',synced:false};await put('leads',l);return l}
 // ===== Capture =====
 let stream;
 async function openCam(){warm();const m=document.createElement('div');m.className='modal';m.id='cam';m.innerHTML='<div><p class="mu" id="cm">Starting camera…</p><video id="v" autoplay playsinline muted style="min-height:220px"></video><div class="row" style="margin-top:10px"><button id="cx">Cancel</button><button class="p" id="snap">Capture</button></div></div>';document.body.append(m);
- try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});const v=$('#v');v.onplaying=()=>$('#cm')?.remove();v.srcObject=stream;v.play().catch(()=>{})}catch{closeCam();alert('Camera unavailable. Use Upload instead.');return}
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}}});const v=$('#v');v.onplaying=()=>$('#cm')?.remove();v.srcObject=stream;v.play().catch(()=>{})}catch(e){logErr('camera',(e&&e.message)||e);closeCam();alert('Camera unavailable. Use Upload instead.');return}
  $('#cx').onclick=closeCam;$('#snap').onclick=()=>{const v=$('#v'),c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);closeCam();c.toBlob(b=>processOne(b),'image/jpeg',.9)}}
 function closeCam(){stream&&stream.getTracks().forEach(t=>t.stop());$('#cam')?.remove()}
 const warm=()=>fetch('/api/extract').catch(()=>{});
@@ -74,8 +80,9 @@ async function resumeQueue(){const q=await all('queue');let n=0;
  for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
  S.msg=`AI Queue: ${n} extracted.`;await load();render();sync()}
 const ready=()=>S.cur&&(S.cur.name.trim()||S.cur.phone.trim());
-const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(40000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(40000)}).then(r=>{if(r.ok)return r.json();logErr(u,'HTTP '+r.status);return null}).catch(e=>{logErr(u,(e&&e.message)||e);return null});
 const pay=c=>({company:c.company,name:c.name,designation:c.designation,website:c.website,email:c.email,address:c.address});
+const postErr=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(70000)}).then(async r=>{const t=await r.text();if(!r.ok)throw new Error(r.status+' '+t.slice(0,300));return JSON.parse(t)}).catch(e=>{logErr(u,(e&&e.message)||e);throw e});
 const profileFor=c=>(c.company||'').trim()?post('/api/profile',pay(c)):null;
 const intelFor=c=>(c.company||'').trim()?post('/api/research',pay(c)):null;
 async function commit(){const pr=S.profile||S.profileP||profileFor(S.cur),it=S.intel||S.intelP;
@@ -124,7 +131,7 @@ async function sync(manual){
    const r=await fetch(url(),{method:'POST',body:JSON.stringify({action:'leads',rows:b.map(row)})});
    if(!(await r.json()).ok)throw 0;for(const l of b){l.synced=true;await put('leads',l)}}
   S.stat='Synced '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});if(manual)S.msg='Synced ✓'}
- catch{S.stat='Sync pending';if(manual)S.msg='Sync failed. Check the URL and internet.'}
+ catch(e){logErr('sync',(e&&e.message)||'Master sheet rejected the request, or no internet');S.stat='Sync pending';if(manual)S.msg='Sync failed. Check the URL and internet.'}
  syncing=false;await load();const st=$('#st');if(st)st.textContent=S.stat;if(!$('.modal')&&S.tab!=='capture'||manual)render()}
 // ===== Events =====
 function addEv(){const n=$('#en').value.trim(),a=$('#es').value,b=$('#ee').value;if(!n||!a||!b||b<a){alert('Enter a name and valid start/end dates.');return}
@@ -150,17 +157,18 @@ function capture(){
  if(S.mode==='manual')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.profile=S.profileP=S.intel=S.intelP=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div><div class="card" id="mf">${S.cur?formHTML():''}</div>`;
  return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.img=null;render()">← Back</button></div><div class="row" style="margin-bottom:12px"><button class="p" onclick="openCam()">📷 Camera</button><label class="chip" style="text-align:center;margin:0;padding:11px"><input type="file" id="up" accept="image/*" multiple hidden>Upload (single / batch)</label></div>${S.img?`<img class="prev" src="${URL.createObjectURL(S.img)}">`:''}`}
 const lkOut=()=>{const k=S.lk||{};if(!k.started)return '';const w=(v,ok,bad)=>v===undefined?ok:v?'':bad;
- return `<div class="card"><b>Quick Profile</b><div class="mu">${w(k.p,'Preparing…','Unavailable right now.')}</div>${k.p?profileHTML(k.p):''}</div><div class="card"><b>Top 5 insights &amp; pitch angles</b><div class="mu">${k.i===null?'Could not research right now.':''}</div>${k.i===undefined?loaderHTML(k.company):''}${k.i?intelHTML(k.i):''}${k.i===null?'<button class="sm" id="lr">Try again</button>':''}</div><button class="p" style="width:100%" id="ls" ${k.p===undefined&&k.i===undefined?'disabled':''}>Start a lead with this company</button>`};
-function bindLk(){const lr=$('#lr');if(lr)lr.onclick=()=>{const k=S.lk;k.i=undefined;const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}k.ip=post('/api/research',pay(k));k.ip.then(r=>{k.i=r;if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}})};const ls=$('#ls');if(ls)ls.onclick=()=>{const k=S.lk;S.mode='manual';S.cur={...blank(),company:k.company,website:k.website,address:k.address};S.profile=k.p||null;S.intel=k.i||null;S.profileP=k.p?null:k.pp;S.intelP=k.i?null:k.ip;render()}}
+ return `<div class="card"><b>Quick Profile</b><div class="mu">${w(k.p,'Preparing…','Unavailable right now.')}</div>${k.p?profileHTML(k.p):''}</div><div class="card"><b>Top 5 insights &amp; pitch angles</b><div class="mu">${k.i===null?'Could not research right now.<br><small>'+esc(k.err||'')+'</small>':''}</div>${k.i===undefined?loaderHTML(k.company):''}${k.i?intelHTML(k.i):''}${k.i===null?'<button class="sm" id="lr">Try again</button>':''}</div><button class="p" style="width:100%" id="ls" ${k.p===undefined&&k.i===undefined?'disabled':''}>Start a lead with this company</button>`};
+function bindLk(){const lr=$('#lr');if(lr)lr.onclick=()=>{const k=S.lk;k.i=undefined;const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}k.ip=postErr('/api/research',pay(k));const re=()=>{if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}};k.ip.then(r=>{k.i=r;re()}).catch(e=>{k.i=null;k.err=e.message;re()})};const ls=$('#ls');if(ls)ls.onclick=()=>{const k=S.lk;S.mode='manual';S.cur={...blank(),company:k.company,website:k.website,address:k.address};S.profile=k.p||null;S.intel=k.i||null;S.profileP=k.p?null:k.pp;S.intelP=k.i?null:k.ip;render()}}
 function runLookup(){const c=$('#lc').value.trim();if(!c){alert('Enter a company name');return}
  const k=S.lk={company:c,website:$('#lw').value.trim(),address:$('#la').value.trim(),started:1};
  const upd=()=>{try{if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}}catch(e){const o=$('#lo');if(o)o.innerHTML='<div class="card">Display error: '+esc(e.message)+'</div>'}};
- const pl=pay(k);k.pp=post('/api/profile',pl);k.ip=post('/api/research',pl);
- k.pp.then(r=>{k.p=r;upd()}).catch(()=>{k.p=null;upd()});k.ip.then(r=>{k.i=r;upd()}).catch(()=>{k.i=null;upd()});upd()}
+ const pl=pay(k);k.pp=post('/api/profile',pl);k.ip=postErr('/api/research',pl);
+ k.pp.then(r=>{k.p=r;upd()}).catch(()=>{k.p=null;upd()});k.ip.then(r=>{k.i=r;upd()}).catch(e=>{k.i=null;k.err=e.message;upd()});upd()}
 function leads(){return `<div class="row" style="margin-bottom:12px"><button onclick="csv()">Export CSV</button><button ${S.queue?'':'disabled'} onclick="resumeQueue()">Resume AI Queue (${S.queue})</button></div>`+(S.leads.length?S.leads.map(l=>`<div class="card"><b>${esc(l.name||l.phone)}</b> ${l.event?`<span class="tag ev">${esc(l.event)}</span>`:''} <span class="tag">${l.synced?'synced':'pending'}</span><div class="mu">${esc([l.designation,l.company].filter(Boolean).join(' · '))}</div><div class="mu">${esc(l.phone)} ${esc(l.email)}</div><div class="mu">by ${esc(l.by)}</div>${l.profile?`<span class="tag" style="background:${sc(l.profile.score)}">Relevance ${l.profile.score}/10</span>`:''}${l.profile||l.intel?`<details><summary class="mu">Profile &amp; intel</summary>${l.profile?profileHTML(l.profile):''}${l.intel?intelHTML(l.intel):''}</details>`:''}${l.company?`<div class="row" style="margin-top:6px">${l.profile?'':`<button class="sm" onclick="leadAction('${l.id}','profile',this)">Quick profile</button>`}${l.intel?'':`<button class="sm" onclick="leadAction('${l.id}','intel',this)">Generate intel</button>`}</div>`:''}</div>`).join(''):'<p class="mu">No leads yet.</p>')}
 function settings(){const p=S.leads.filter(l=>!l.synced).length;
  return `<h2>Settings</h2><div class="card"><h3>Master Sheet</h3><button class="p" style="width:100%" onclick="sync(true)">Sync now</button><p class="mu">${p} lead(s) waiting. Leads sync automatically when online, whoever is logged in. Connected to the master sheet.</p></div>
- <div class="card"><h3>Company intel</h3><p class="mu">A quick profile (boilerplate, relevance score, likely requirement) is added to every scanned card. Full intel with top 5 insights is generated only when you tap Generate Intel, to save AI usage.</p><p class="mu">App version: 2026-12-06 b</p></div>
+ <div class="card"><h3>Company intel</h3><p class="mu">A quick profile (boilerplate, relevance score, likely requirement) is added to every scanned card. Full intel with top 5 insights is generated only when you tap Generate Intel, to save AI usage.</p><p class="mu">App version: 2026-12-06 d</p></div>
+ <div class="card"><h3>Error log</h3>${getLog().length?`<div class="row" style="margin-bottom:8px"><button class="sm" onclick="copyLog()">Copy log</button><button class="sm" onclick="clearLog()">Clear</button></div><div style="max-height:240px;overflow:auto;font-size:13px">${getLog().slice(0,25).map(x=>`<div style="padding:6px 0;border-top:1px solid var(--bd)"><b>${esc(x.s)}</b> <span class="mu">${esc(new Date(x.t).toLocaleString())}</span><div style="word-break:break-word">${esc(x.m)}</div></div>`).join('')}</div>`:'<p class="mu">No errors recorded.</p>'}</div>
  <div class="card"><h3>Events</h3><p class="mu">Leads are tagged with the event whose dates include today.</p>${S.events.length?S.events.map(e=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)"><div style="flex:1"><b>${esc(e.name)}</b><div class="mu">${e.start} → ${e.end}</div></div><button class="sm" onclick="delEv('${e.id}')">Delete</button></div>`).join(''):'<p class="mu">No events yet.</p>'}
  <label>Event name</label><input id="en" placeholder="e.g. Anuga 2027"><div class="row"><div><label>Start date</label><input id="es" type="date"></div><div><label>End date</label><input id="ee" type="date"></div></div><br><button class="p" style="width:100%" onclick="addEv()">Add Event</button></div>`}
 function bind(){
