@@ -22,6 +22,7 @@ video,.prev{width:100%;border-radius:10px;background:#000}.prev{background:#f5f5
 .sk{background:linear-gradient(90deg,#f5f5f4 25%,#e7e5e4 50%,#f5f5f4 75%);background-size:200% 100%;animation:sh 1.1s infinite;color:transparent}@keyframes sh{to{background-position:-200% 0}}
 .pop{animation:pop .6s}@keyframes pop{0%{background:#bbf7d0}100%{background:#fff}}
 .bar{height:6px;background:#e7e5e4;border-radius:4px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;width:0;background:var(--g);animation:fill 7s cubic-bezier(.05,.8,.2,1) forwards}@keyframes fill{to{width:90%}}
+.bar i.slow{animation-duration:24s}.fi{animation:fi .45s both}@keyframes fi{from{opacity:0;transform:translateY(8px)}}
 </style></head><body>
 <div id="app"></div>
 <script>
@@ -73,22 +74,25 @@ async function resumeQueue(){const q=await all('queue');let n=0;
  for(const it of q){S.msg=`AI Queue ${n+1}/${q.length}…`;render();try{const d=await extract(it.blob);if(d){await saveLead(d);await del('queue',it.id);n++}else await del('queue',it.id)}catch{S.msg='Network is weak. Queue paused; try again later.';await load();render();return}}
  S.msg=`AI Queue: ${n} extracted.`;await load();render();sync()}
 const ready=()=>S.cur&&(S.cur.name.trim()||S.cur.phone.trim());
-const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.ok?r.json():null).catch(()=>null);
+const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal:AbortSignal.timeout(40000)}).then(r=>r.ok?r.json():null).catch(()=>null);
 const pay=c=>({company:c.company,name:c.name,designation:c.designation,website:c.website,email:c.email,address:c.address});
 const profileFor=c=>(c.company||'').trim()?post('/api/profile',pay(c)):null;
 const intelFor=c=>(c.company||'').trim()?post('/api/research',pay(c)):null;
 async function commit(){const pr=S.profile||S.profileP||profileFor(S.cur),it=S.intel||S.intelP;
  const l=await saveLead({...S.cur,profile:S.profile,intel:S.intel});S.cur=null;S.img=null;S.mode=null;S.profile=S.profileP=S.intel=S.intelP=null;S.msg='Lead saved ✓';await load();render();sync();
  for(const [k,p,done] of [['profile',pr,l.profile],['intel',it,l.intel]])if(!done&&p&&p.then)p.then(async r=>{if(!r)return;const x=await get('leads',l.id);x[k]=r;x.synced=false;await put('leads',x);await load();sync()})}
+const STAGES=c=>[`Searching latest news about ${c||'the company'}…`,'Checking recent launches & funding…',"Matching with Arboreal's range…",'Writing pitch angles…','Almost there…'];
+const loaderHTML=c=>`<div class="bar"><i class="slow"></i></div><div class="mu stg" data-i="0" data-c="${esc(c)}">${esc(STAGES(c)[0])}</div>`+[88,100,72,94,80].map(w=>`<div class="sk" style="height:14px;width:${w}%;border-radius:6px;margin:10px 0"></div>`).join('');
+setInterval(()=>document.querySelectorAll('.stg').forEach(e=>{const i=Math.min((+e.dataset.i||0)+1,4);e.dataset.i=i;e.textContent=STAGES(e.dataset.c)[i]}),2600);
 const LI=a=>(a||[]).map(x=>`<li>${esc(x)}</li>`).join('');
 const sc=n=>n>=8?'#dcfce7':n>=5?'#fef3c7':'#f5f5f4';
 function profileHTML(p){return `<div><span class="tag" style="background:${sc(p.score)};font-weight:700">Relevance ${p.score||'?'}/10</span> <span class="mu">${esc(p.reason)}</span></div><p style="color:var(--tx);margin:6px 0">${esc(p.boilerplate)}</p><b>Potential requirement</b><div>${(p.requirements||[]).map(r=>`<span class="chip on">${esc(r.product)}</span>`).join('')}</div><ul class="mu">${(p.requirements||[]).map(r=>`<li>${esc(r.why)}</li>`).join('')}</ul><div class="mu">Confidence: ${esc(p.confidence||'n/a')}. Verify before quoting.</div>`}
-function intelHTML(r){return (r.insights&&r.insights.length?`<ol style="padding-left:18px;margin:6px 0">${r.insights.map(x=>`<li style="margin-bottom:8px"><span style="color:var(--tx)">${esc(x.insight)}</span><br><b style="color:var(--g)">Pitch:</b> ${esc(x.pitch)}</li>`).join('')}</ol>`:'<p>No reliable insights found for this company.</p>')+(r.relationship_tips&&r.relationship_tips.length?`<b>Build the relationship</b><ul class="mu">${LI(r.relationship_tips)}</ul>`:'')+`<div class="mu">Confidence: ${esc(r.confidence||'n/a')}. Based on public web info, please verify.</div>`}
+function intelHTML(r){return (r.insights&&r.insights.length?`<ol style="padding-left:18px;margin:6px 0">${r.insights.map((x,i)=>`<li class="fi" style="margin-bottom:8px;animation-delay:${i*0.15}s"><span style="color:var(--tx)">${esc(x.insight)}</span><br><b style="color:var(--g)">Pitch:</b> ${esc(x.pitch)}</li>`).join('')}</ol>`:'<p>No reliable insights found for this company.</p>')+(r.relationship_tips&&r.relationship_tips.length?`<b>Build the relationship</b><ul class="mu">${LI(r.relationship_tips)}</ul>`:'')+`<div class="mu">Confidence: ${esc(r.confidence||'n/a')}. Based on public web info, please verify.</div>`}
 function startProfile(d,tok){const pf=$('#pf'),gi=$('#gi');
  S.profileP=profileFor(d);
  if(!S.profileP){if(pf)pf.textContent='No company name found on the card.'}
  else{if(pf)pf.textContent='Preparing quick profile…';S.profileP.then(r=>{if(S.tok!==tok)return;S.profile=r;const e=$('#pf');if(e)e.innerHTML=r?profileHTML(r):'Quick profile unavailable right now.'})}
- if(gi&&(d.company||'').trim()){gi.disabled=false;gi.onclick=()=>{gi.disabled=true;gi.textContent='Researching…';const b=$('#ib');if(b)b.textContent='Searching the web…';
+ if(gi&&(d.company||'').trim()){gi.disabled=false;gi.onclick=()=>{gi.disabled=true;gi.textContent='Researching…';const b=$('#ib');if(b)b.innerHTML=loaderHTML((S.cur&&S.cur.company)||d.company);
   S.intelP=intelFor({...S.cur,...d});S.intelP.then(r=>{if(S.tok!==tok)return;S.intel=r;const e=$('#ib');if(e)e.innerHTML=r?intelHTML(r):'Could not research right now. Try again.';const g=$('#gi');if(g){g.textContent=r?'Done':'Retry';g.disabled=!!r}})}}}
 async function leadAction(id,k,btn){btn.disabled=true;btn.textContent='Working…';const x=await get('leads',id);const r=await(k==='intel'?intelFor(x):profileFor(x));
  if(!r){btn.disabled=false;btn.textContent='Failed, tap to retry';return}x[k]=r;x.synced=false;await put('leads',x);await load();render();sync()}
@@ -146,8 +150,8 @@ function capture(){
  if(S.mode==='manual')return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.profile=S.profileP=S.intel=S.intelP=null;render()">← Back</button><button class="p" id="save" ${ready()?'':'disabled'}>Save the Lead</button></div><div class="card" id="mf">${S.cur?formHTML():''}</div>`;
  return `<div class="row" style="margin-bottom:12px"><button onclick="S.mode=null;S.cur=null;S.img=null;render()">← Back</button></div><div class="row" style="margin-bottom:12px"><button class="p" onclick="openCam()">📷 Camera</button><label class="chip" style="text-align:center;margin:0;padding:11px"><input type="file" id="up" accept="image/*" multiple hidden>Upload (single / batch)</label></div>${S.img?`<img class="prev" src="${URL.createObjectURL(S.img)}">`:''}`}
 const lkOut=()=>{const k=S.lk||{};if(!k.started)return '';const w=(v,ok,bad)=>v===undefined?ok:v?'':bad;
- return `<div class="card"><b>Quick Profile</b><div class="mu">${w(k.p,'Preparing…','Unavailable right now.')}</div>${k.p?profileHTML(k.p):''}</div><div class="card"><b>Top 5 insights &amp; pitch angles</b><div class="mu">${w(k.i,'Searching the web…','Could not research right now. Try again.')}</div>${k.i?intelHTML(k.i):''}</div><button class="p" style="width:100%" id="ls" ${k.p===undefined&&k.i===undefined?'disabled':''}>Start a lead with this company</button>`};
-function bindLk(){const ls=$('#ls');if(ls)ls.onclick=()=>{const k=S.lk;S.mode='manual';S.cur={...blank(),company:k.company,website:k.website,address:k.address};S.profile=k.p||null;S.intel=k.i||null;S.profileP=k.p?null:k.pp;S.intelP=k.i?null:k.ip;render()}}
+ return `<div class="card"><b>Quick Profile</b><div class="mu">${w(k.p,'Preparing…','Unavailable right now.')}</div>${k.p?profileHTML(k.p):''}</div><div class="card"><b>Top 5 insights &amp; pitch angles</b><div class="mu">${k.i===null?'Could not research right now.':''}</div>${k.i===undefined?loaderHTML(k.company):''}${k.i?intelHTML(k.i):''}${k.i===null?'<button class="sm" id="lr">Try again</button>':''}</div><button class="p" style="width:100%" id="ls" ${k.p===undefined&&k.i===undefined?'disabled':''}>Start a lead with this company</button>`};
+function bindLk(){const lr=$('#lr');if(lr)lr.onclick=()=>{const k=S.lk;k.i=undefined;const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}k.ip=post('/api/research',pay(k));k.ip.then(r=>{k.i=r;if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}})};const ls=$('#ls');if(ls)ls.onclick=()=>{const k=S.lk;S.mode='manual';S.cur={...blank(),company:k.company,website:k.website,address:k.address};S.profile=k.p||null;S.intel=k.i||null;S.profileP=k.p?null:k.pp;S.intelP=k.i?null:k.ip;render()}}
 function runLookup(){const c=$('#lc').value.trim();if(!c){alert('Enter a company name');return}
  const k=S.lk={company:c,website:$('#lw').value.trim(),address:$('#la').value.trim(),started:1};
  const upd=()=>{if(S.lk===k&&S.mode==='intel'){const o=$('#lo');if(o){o.innerHTML=lkOut();bindLk()}}};
