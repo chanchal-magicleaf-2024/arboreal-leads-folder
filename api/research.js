@@ -21,12 +21,13 @@ Research this company with web search: "${company}"${website?` (website: ${websi
 Find the 5 most useful, recent and specific insights for an ingredient sales rep (new product launches, brands, expansions, funding, sourcing or sugar-reduction/protein moves, certifications). For each, give a concrete pitch angle using ONLY what Arboreal supplies, e.g. "Recently launched protein bars: pitch yeast protein as a whey/pea alternative".
 Rules: state only facts you actually found; never invent launches or numbers. If you find fewer than 5 solid insights, return fewer and say so. If the company cannot be identified, return an empty insights list and confidence "low".
 Reply ONLY with JSON: {"insights":[{"insight":"short fact","pitch":"short pitch angle"}],"relationship_tips":["2 short tips to build a lasting relationship with this company"],"confidence":"high|medium|low"}`;
-  const errs=[];
+  const errs=[],t0=Date.now(),left=()=>27000-(Date.now()-t0);
   const model=process.env.RESEARCH_MODEL||'gemini-flash-latest';
   for(const key of keys(process.env.GEMINI_API_KEY)){
+    if(left()<6000)break;
     try{
       const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
-        method:'POST',signal:AbortSignal.timeout(22000),headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        method:'POST',signal:AbortSignal.timeout(Math.min(18000,left())),headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({contents:[{parts:[{text:prompt}]}],tools:[{google_search:{}}],generationConfig:{temperature:0.2}})});
       if(!r.ok){errs.push('gemini http '+r.status);continue}
       const t=(await r.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'';
@@ -34,8 +35,9 @@ Reply ONLY with JSON: {"insights":[{"insight":"short fact","pitch":"short pitch 
     }catch(e){errs.push('gemini '+(e.message||e))}
   }
   for(const key of keys(process.env.GROQ_API_KEY).slice(0,1)){
+    if(left()<6000){errs.push('out of time');break}
     try{
-      const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal:AbortSignal.timeout(25000),
+      const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',signal:AbortSignal.timeout(Math.min(25000,left())),
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify({model:'openai/gpt-oss-120b',temperature:0.2,tools:[{type:'browser_search'}],messages:[{role:'user',content:prompt}]})});
       if(!r.ok){errs.push('groq http '+r.status+' '+(await r.text()).slice(0,200));continue}
